@@ -12,9 +12,64 @@ import {
   CheckCircle2,
   Clock,
   ThumbsUp,
+  Loader2,
 } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
-import { useState } from "react";
+import { useRef } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+const PHONE_CHARS_REGEX = /^[0-9+()\-\s]+$/;
+
+const contactFormSchema = z.object({
+  name: z.string().trim().min(2, "Please enter your name"),
+  phone: z
+    .string()
+    .trim()
+    .min(1, "Please enter your phone number")
+    .regex(PHONE_CHARS_REGEX, "Phone number can only contain digits, spaces, and + ( ) -")
+    .refine((value) => {
+      const digitCount = value.replace(/\D/g, "").length;
+      return digitCount >= 8 && digitCount <= 15;
+    }, "Please enter a valid phone number"),
+  service: z.string().min(1, "Please select a service"),
+  message: z.string().trim().max(1000, "Message is too long").optional(),
+});
+
+type ContactFormValues = z.infer<typeof contactFormSchema>;
+
+const WEB3FORMS_ENDPOINT = "https://api.web3forms.com/submit";
+
+async function submitContactForm(values: ContactFormValues) {
+  // FormData (not a JSON body) so the browser sends this as a CORS "simple
+  // request" — a JSON Content-Type triggers a preflight OPTIONS request,
+  // which Web3Forms's API rejects outright, silently breaking the submit.
+  const formData = new FormData();
+  formData.append("access_key", import.meta.env.VITE_WEB3FORMS_KEY);
+  formData.append("subject", `New quote request from ${values.name}`);
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined) formData.append(key, value);
+  });
+
+  const response = await fetch(WEB3FORMS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+    },
+    body: formData,
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message ?? "Something went wrong sending your message.");
+  }
+
+  return result;
+}
 
 const services = [
   { label: "Landscaping", value: "landscaping", icon: Trees },
@@ -32,7 +87,35 @@ const trustPoints = [
 ];
 
 export function Contact() {
-  const [selectedService, setSelectedService] = useState<string>("");
+  const honeypotRef = useRef<HTMLInputElement>(null);
+
+  const form = useForm<ContactFormValues>({
+    resolver: zodResolver(contactFormSchema),
+    defaultValues: { name: "", phone: "", service: "", message: "" },
+  });
+
+  const selectedService = form.watch("service");
+
+  const contactMutation = useMutation({
+    mutationFn: submitContactForm,
+  });
+
+  function onSubmit(values: ContactFormValues) {
+    if (honeypotRef.current?.checked) {
+      form.reset();
+      return;
+    }
+
+    contactMutation.mutate(values, {
+      onSuccess: () => {
+        form.reset();
+        toast.success("Thanks! We've received your request and will be in touch soon.");
+      },
+      onError: (error) => {
+        toast.error(error instanceof Error ? error.message : "Something went wrong. Please try again or call us directly.");
+      },
+    });
+  }
 
   return (
     <section id="contact" className="py-24 bg-background">
@@ -157,23 +240,25 @@ export function Contact() {
                 Request a Free Quote
               </h4>
 
-              <form className="space-y-5" onSubmit={(e) => e.preventDefault()}>
+              <form className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
                 {/* Name + Phone */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {[
-                    {
-                      id: "name",
-                      label: "Your Name",
-                      type: "text",
-                      placeholder: "Patrick Mac",
-                    },
-                    {
-                      id: "phone",
-                      label: "Phone Number",
-                      type: "tel",
-                      placeholder: "0400 000 000",
-                    },
-                  ].map(({ id, label, type, placeholder }) => (
+                  {(
+                    [
+                      {
+                        id: "name",
+                        label: "Your Name",
+                        type: "text",
+                        placeholder: "Patrick Mac",
+                      },
+                      {
+                        id: "phone",
+                        label: "Phone Number",
+                        type: "tel",
+                        placeholder: "0400 000 000",
+                      },
+                    ] as const
+                  ).map(({ id, label, type, placeholder }) => (
                     <div key={id} className="flex flex-col gap-1.5">
                       <label
                         htmlFor={id}
@@ -186,7 +271,13 @@ export function Contact() {
                         type={type}
                         placeholder={placeholder}
                         className="w-full h-12 rounded-xl border border-border bg-muted/40 px-4 text-sm text-foreground outline-none transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white placeholder:text-muted-foreground/50"
+                        {...form.register(id)}
                       />
+                      {form.formState.errors[id] && (
+                        <p className="text-xs font-medium text-destructive">
+                          {form.formState.errors[id]?.message}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -204,7 +295,9 @@ export function Contact() {
                           key={value}
                           type="button"
                           onClick={() =>
-                            setSelectedService(active ? "" : value)
+                            form.setValue("service", active ? "" : value, {
+                              shouldValidate: true,
+                            })
                           }
                           className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-sm font-semibold transition-all duration-200 text-left ${
                             active
@@ -221,7 +314,11 @@ export function Contact() {
                       );
                     })}
                   </div>
-                  <input type="hidden" name="service" value={selectedService} />
+                  {form.formState.errors.service && (
+                    <p className="text-xs font-medium text-destructive mt-2">
+                      {form.formState.errors.service.message}
+                    </p>
+                  )}
                 </div>
 
                 {/* Message */}
@@ -237,17 +334,45 @@ export function Contact() {
                     placeholder="Tell us a bit about what you need done..."
                     rows={4}
                     className="w-full rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-foreground outline-none resize-none transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-white placeholder:text-muted-foreground/50"
+                    {...form.register("message")}
                   />
+                  {form.formState.errors.message && (
+                    <p className="text-xs font-medium text-destructive">
+                      {form.formState.errors.message.message}
+                    </p>
+                  )}
                 </div>
 
                 {/* Submit */}
                 <button
                   type="submit"
-                  className="w-full h-14 flex items-center justify-center gap-2.5 bg-primary hover:bg-primary/90 active:scale-[0.98] text-white text-base font-bold rounded-xl transition-all duration-200 shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30"
+                  disabled={contactMutation.isPending}
+                  className="w-full h-14 flex items-center justify-center gap-2.5 bg-primary hover:bg-primary/90 active:scale-[0.98] text-white text-base font-bold rounded-xl transition-all duration-200 shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100"
                 >
-                  <Send className="w-4 h-4" />
-                  Send Message
+                  {contactMutation.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Sending...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      Send Message
+                    </>
+                  )}
                 </button>
+
+                {/* Honeypot — invisible to real users, catches simple bots.
+                    Web3Forms's own convention: a checkbox named "botcheck". */}
+                <input
+                  type="checkbox"
+                  name="botcheck"
+                  ref={honeypotRef}
+                  className="hidden"
+                  style={{ display: "none" }}
+                  tabIndex={-1}
+                  autoComplete="off"
+                />
               </form>
             </div>
           </motion.div>
