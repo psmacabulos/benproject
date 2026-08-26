@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Phone } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 
 const slides = [
@@ -26,23 +26,22 @@ export function Hero() {
 
   return (
     <section id="home" className="relative min-h-[90vh] flex items-center justify-center overflow-hidden">
-      {/* Slideshow backgrounds */}
-      <AnimatePresence>
-        <motion.div
-          key={current}
-          initial={{ opacity: 0, scale: 1.08 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 1.02 }}
-          transition={{ duration: 1.4, ease: "easeInOut" }}
-          className="absolute inset-0 z-0"
-        >
-          <img
-            src={slides[current].src}
-            alt={slides[current].alt}
-            className="w-full h-full object-cover object-center"
+      {/* Slideshow backgrounds — every slide is mounted once up front; switching
+          slides only ever toggles opacity/scale on already-loaded <img>
+          elements, so no image is re-requested after the initial page load. */}
+      <div className="absolute inset-0 z-0">
+        {slides.map((slide, i) => (
+          <motion.img
+            key={slide.src}
+            src={slide.src}
+            alt={slide.alt}
+            initial={false}
+            animate={{ opacity: i === current ? 1 : 0, scale: i === current ? 1 : 1.08 }}
+            transition={{ duration: 1.4, ease: "easeInOut" }}
+            className="absolute inset-0 w-full h-full object-cover object-center"
           />
-        </motion.div>
-      </AnimatePresence>
+        ))}
+      </div>
 
       {/* Overlays — left-side text shield, right side shows photo */}
       <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/75 via-black/40 to-black/10" />
