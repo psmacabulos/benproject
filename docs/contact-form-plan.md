@@ -1,8 +1,11 @@
 # Plan: Wiring Up the Contact Form
 
-**Status:** Decision finalized — **Web3Forms** (2026-08-03). Steps 1–2 done.
-This is a step-by-step guide for you to follow — Claude did not implement any
-of this, by request. Update the checkboxes as you go.
+**Status:** Steps 1–6 done (2026-08-26). Plan changed — Claude implemented
+steps 3–6 directly instead of the hand-typed walkthrough, and verified the
+result with an automated browser test (Playwright) against the real
+Web3Forms endpoint. Two real bugs were found and fixed along the way; see
+notes under each step below. Steps 7–8 (manual local pass, deploy) are still
+yours to run through.
 
 ## Current state
 
@@ -27,14 +30,30 @@ Submissions land at **admin@benproject.com.au**.
 - [x] **2. Store the access key** — `VITE_WEB3FORMS_KEY` set in `.env.local`
       (confirmed gitignored) and needs the matching value added to Vercel's
       env vars before deploying (see step 8's guide).
-- [ ] **3. Client-side validation** — detailed walkthrough:
-      [`contact-form/03-client-side-validation.md`](./contact-form/03-client-side-validation.md)
-- [ ] **4. Wire the submit handler to Web3Forms** — detailed walkthrough:
-      [`contact-form/04-wire-submit-handler.md`](./contact-form/04-wire-submit-handler.md)
-- [ ] **5. Loading state + success/error toasts** — detailed walkthrough:
-      [`contact-form/05-submission-feedback.md`](./contact-form/05-submission-feedback.md)
-- [ ] **6. Spam protection (honeypot)** — detailed walkthrough:
-      [`contact-form/06-spam-protection.md`](./contact-form/06-spam-protection.md)
+- [x] **3. Client-side validation** — implemented per
+      [`contact-form/03-client-side-validation.md`](./contact-form/03-client-side-validation.md).
+      Hit a bug not covered by the walkthrough: the installed
+      `@hookform/resolvers@3.10.0` predates Zod v4 support and threw an
+      uncaught exception instead of surfacing field errors (this repo already
+      had `zod@^4.4.2` installed). Fixed by upgrading to
+      `@hookform/resolvers@^5.9.1`, which explicitly supports Zod v4.
+- [x] **4. Wire the submit handler to Web3Forms** — implemented per
+      [`contact-form/04-wire-submit-handler.md`](./contact-form/04-wire-submit-handler.md),
+      with one deviation: the walkthrough's JSON body
+      (`Content-Type: application/json`) triggers a CORS preflight `OPTIONS`
+      request, and Web3Forms's API rejects `OPTIONS` outright (403 "Use our
+      API in client side..."), which silently breaks the submit in every
+      browser. Switched the request body to `FormData` (Web3Forms's own
+      recommended client-side pattern) — that's a CORS "simple request" and
+      never triggers a preflight. Verified with a real submission
+      (`success: true` from the API).
+- [x] **5. Loading state + success/error toasts** — implemented per
+      [`contact-form/05-submission-feedback.md`](./contact-form/05-submission-feedback.md),
+      no changes needed.
+- [x] **6. Spam protection (honeypot)** — implemented per
+      [`contact-form/06-spam-protection.md`](./contact-form/06-spam-protection.md),
+      no changes needed. Verified: checking the hidden `botcheck` field via
+      DOM makes the form reset with no request sent.
 - [ ] **7. Full local test pass** — checklist:
       [`contact-form/07-local-testing.md`](./contact-form/07-local-testing.md)
 - [ ] **8. Deploy and verify in production** — checklist:
